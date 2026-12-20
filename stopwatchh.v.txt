@@ -1,0 +1,179 @@
+
+module stopwatch(
+    input wire CLOCK_500Hz,
+    input wire [3:0] KEY_N,
+
+    output wire [6:0] HEX0_N,
+    output wire [6:0] HEX1_N,
+    output wire [6:0] HEX2_N,
+    output wire [6:0] HEX3_N,
+    output wire [6:0] HEX4_N,
+    output wire [6:0] HEX5_N,
+    output wire [9:0] LEDR
+);
+
+reg running = 0;
+reg [8:0] tick_count = 0;
+
+reg [3:0] sec_ones = 0;
+reg [3:0] sec_tens = 0;
+reg [3:0] min_ones = 0;
+reg [3:0] min_tens = 0;
+reg [3:0] lap_sec_ones = 0;
+reg [3:0] lap_sec_tens = 0;
+reg [3:0] lap_min_ones = 0;
+reg [3:0] lap_min_tens = 0;
+
+reg show_lap = 0;
+reg key3_prev = 1;
+
+// Stopwatch control and counting
+always @(posedge CLOCK_500Hz) begin
+
+    if (!KEY_N[2]) begin
+        running <= 0;
+        tick_count <= 0;
+        sec_ones <= 0;
+        sec_tens <= 0;
+        min_ones <= 0;
+        min_tens <= 0;
+    end
+
+    else begin
+
+        if (!KEY_N[0])
+            running <= 1;
+
+        if (!KEY_N[1])
+            running <= 0;
+
+        if (running) begin
+
+            if (tick_count == 499) begin
+                tick_count <= 0;
+
+                if (sec_ones == 9) begin
+                    sec_ones <= 0;
+
+                    if (sec_tens == 5) begin
+                        sec_tens <= 0;
+
+                        if (min_ones == 9) begin
+                            min_ones <= 0;
+
+                            if (min_tens == 9)
+                                min_tens <= 0;
+                            else
+                                min_tens <= min_tens + 1;
+                        end
+                        else
+                            min_ones <= min_ones + 1;
+                    end
+                    else
+                        sec_tens <= sec_tens + 1;
+                end
+                else
+                    sec_ones <= sec_ones + 1;
+            end
+
+            else
+                tick_count <= tick_count + 1;
+        end
+    end
+end
+
+// Seven-segment decoder
+function [6:0] decoder;
+    input [3:0] digit;
+    begin
+        case (digit)
+            0: decoder = 7'b0111111;
+            1: decoder = 7'b0000110;
+            2: decoder = 7'b1011011;
+            3: decoder = 7'b1001111;
+            4: decoder = 7'b1100110;
+            5: decoder = 7'b1101101;
+            6: decoder = 7'b1111101;
+            7: decoder = 7'b0000111;
+            8: decoder = 7'b1111111;
+            9: decoder = 7'b1101111;
+            default: decoder = 7'b0000000;
+        endcase
+    end
+endfunction
+
+// Active-low display outputs
+assign HEX0_N = ~decoder(show_lap ? lap_sec_ones : sec_ones);
+assign HEX1_N = ~decoder(show_lap ? lap_sec_tens : sec_tens);
+assign HEX2_N = ~decoder(show_lap ? lap_min_ones : min_ones);
+assign HEX3_N = ~decoder(show_lap ? lap_min_tens : min_tens);
+assign HEX4_N = 7'b1111111;
+assign HEX5_N = 7'b1111111;
+
+
+// Blinking colon indicator
+
+// Blinking colon only while stopwatch is running
+reg [7:0] colon_count = 0;
+reg colon_on = 0;
+
+always @(posedge CLOCK_500Hz) begin
+
+    if (!KEY_N[2]) begin
+        colon_count <= 0;
+        colon_on <= 0;
+    end
+
+    else if (running) begin
+        if (colon_count == 249) begin
+            colon_count <= 0;
+            colon_on <= ~colon_on;
+        end
+        else begin
+            colon_count <= colon_count + 1;
+        end
+    end
+
+    else begin
+        colon_count <= 0;
+        colon_on <= 0;
+    end
+end
+
+assign LEDR = {9'b000000000, colon_on};
+
+// Lap time capture logic
+always @(posedge CLOCK_500Hz) begin
+
+    if (!KEY_N[2]) begin
+        show_lap <= 0;
+        key3_prev <= 1;
+
+        lap_sec_ones <= 0;
+        lap_sec_tens <= 0;
+        lap_min_ones <= 0;
+        lap_min_tens <= 0;
+    end
+
+    else begin
+        key3_prev <= KEY_N[3];
+
+        if (key3_prev && !KEY_N[3]) begin
+
+            if (!show_lap) begin
+                lap_sec_ones <= sec_ones;
+                lap_sec_tens <= sec_tens;
+                lap_min_ones <= min_ones;
+                lap_min_tens <= min_tens;
+
+                show_lap <= 1;
+            end
+            else begin
+                show_lap <= 0;
+            end
+
+        end
+    end
+end
+
+endmodule
